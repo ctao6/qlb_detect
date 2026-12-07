@@ -2,42 +2,42 @@ from fastapi import FastAPI, UploadFile, File
 import io
 import os
 import numpy as np
-import torch
+import onnxruntime as ort
 from PIL import Image
-from transformers import AutoImageProcessor, AutoModel
-from tensorflow.keras import models, layers
 
 app = FastAPI(title="QLB Tree Health Classifier - DinoV2")
 
-WEIGHTS_PATH = os.getenv("WEIGHTS_PATH", "dinov2_head.weights.h5")
-MODEL_NAME = "facebook/dinov2-small"
-FEATURE_DIM = 768
+MODEL_DIR = os.getenv("MODEL_DIR", "models")
+BACKBONE_PATH = os.getenv("BACKBONE_PATH", os.path.join(MODEL_DIR, "dinov2_int8.onnx"))
+HEAD_PATH = os.getenv("HEAD_PATH", os.path.join(MODEL_DIR, "head.npz"))
 
-device = "cpu"
-processor = AutoImageProcessor.from_pretrained(MODEL_NAME)
-backbone = AutoModel.from_pretrained(MODEL_NAME).to(device).eval()
+# imagenet mean/std, not included in onnx wts
+MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
-head = models.Sequential([
-    layers.Input(shape=(FEATURE_DIM,)),
-    layers.Dropout(0.2),
-    layers.Dense(1, activation="sigmoid"),
-])
+session = ort.InferenceSession(BACKBONE_PATH, providers=["CPUExecutionProvider"])
+input_name = session.get_inputs()[0].name
 
-if os.path.exists(WEIGHTS_PATH):
-    head.load_weights(WEIGHTS_PATH)
-    print("DinoV2 Classification Head weights loaded successfully.")
-else:
-    print(f"Warning: Weights file not found at {WEIGHTS_PATH}!")
+_head = np.load(HEAD_PATH)
+W, B = _head["w"], _head["b"]
+
 
 def extract_dinov2_features(pil_image: Image.Image) -> np.ndarray:
     img_resized = pil_image.convert("RGB").resize((224, 224))
-    inputs = processor(images=img_resized, do_resize=False, do_center_crop=False, return_tensors="pt").to(device)
-    with torch.no_grad():
-        out = backbone(**inputs).last_hidden_state
-    cls_tok = out[:, 0]
-    patch_mean = out[:, 1:].mean(dim=1)
-    features = torch.cat([cls_tok, patch_mean], dim=1).cpu().numpy()
-    return features
+    x = (np.asarray(img_resized, dtype=np.float32) / 255.0 - MEAN) / STD
+    x = x.transpose(2, 0, 1)[None]
+    return session.run(None, {input_name: x})[0]
+
+
+def predict_score(features: np.ndarray) -> float:
+    logit = features @ W + B
+    return float((1.0 / (1.0 + np.exp(-logit)))[0, 0])
+
+
+@app.get("/health")
+async def health():
+    return {"status": "healthy", "model_loaded": True}
+
 
 @app.post("/predict")
 async def predict(file: UploadFile = File(...)):
@@ -45,7 +45,7 @@ async def predict(file: UploadFile = File(...)):
         contents = await file.read()
         image = Image.open(io.BytesIO(contents))
         features = extract_dinov2_features(image)
-        prediction = float(head.predict(features, verbose=0)[0][0])
+        prediction = predict_score(features)
 
         if prediction >= 0.5:
             label = "INFESTED"

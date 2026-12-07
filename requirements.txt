@@ -3,6 +3,4 @@ uvicorn
 python-multipart
 Pillow
 numpy
-torch --index-url https://download.pytorch.org/rls/cpu
-transformers
-tensorflow
+onnxruntime
