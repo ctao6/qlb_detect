@@ -13,6 +13,14 @@ This project explores the use of deep learning to classify tree images into two 
 
 The project uses a vision transformer-based feature extraction pipeline and a binary classification head to generate predictions from uploaded images.
 
+## Web Interface
+
+A web interface was developed to make the QLB detection model accessible and easier to use. Users can interact with the application through a browser-based interface and submit tree images for classification.
+
+**Try the application:** [QLB Tree Health Classifier](https://qlb-web-navy.vercel.app/)
+
+The interface provides a user-friendly way to access the model's image classification capabilities without needing to run the backend locally.
+
 ## Model Architecture
 
 The current implementation uses **DINOv2 (facebook/dinov2-small)** as its pretrained vision backbone.
@@ -66,7 +74,7 @@ qlb_detect/
 Clone the repository:
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
+git clone https://github.com/ctao6/qlb_detect
 cd qlb_detect
 ```
 
@@ -150,7 +158,6 @@ Potential directions for further development include:
 - Expanding and diversifying the training dataset.
 - Evaluating model performance across different tree species and environmental conditions.
 - Improving prediction reliability and confidence calibration.
-- Developing an accessible interface for submitting images and viewing predictions.
 - Exploring deployment options for practical field use.
 
 ## Acknowledgments
